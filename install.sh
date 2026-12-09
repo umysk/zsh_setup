@@ -2,7 +2,7 @@
 # zsh 開発環境 インストーラー
 #
 # 使い方:
-#   git clone ssh://git@gitlab.example.org:2222/mygroup/zsh_setup.git ~/zsh_setup
+#   git clone ssh://git@gitlab.example.com:2222/mygroup/zsh_setup.git ~/zsh_setup
 #   cd ~/zsh_setup && ./install.sh           # 初回インストール
 #   cd ~/zsh_setup && git pull && ./install.sh --update  # 更新 (テーマ・~/.zshrc.local は手元のファイルから作るので先に pull する)
 set -euo pipefail
@@ -28,7 +28,7 @@ ZSH_SETUP_CONFIG="$HOME/.zshrc.local"
 SOURCE_LINE='[ -f ~/.zshrc.local ] && source ~/.zshrc.local'
 
 # カスタムスクリプトのリポジトリと配置先
-SCRIPTS_REPO="ssh://git@gitlab.example.org:2222/mygroup/scripts.git"
+SCRIPTS_REPO="ssh://git@gitlab.example.com:2222/mygroup/scripts.git"
 SCRIPTS_DIR="$HOME/.local/scripts"
 
 # fzf の最低バージョン (~/.fzf.zsh の `fzf --zsh` に 0.48 以上が必要)

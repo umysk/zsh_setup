@@ -34,7 +34,7 @@ ssh-keygen -t ed25519
 # 2. 公開鍵を表示し、GitLab の User Settings > SSH Keys に登録
 cat ~/.ssh/id_ed25519.pub
 # 3. 接続を確認 (コミット ID とブランチ名が表示されれば OK。初回はホスト鍵の確認に yes と答える)
-git ls-remote ssh://git@gitlab.example.org:2222/mygroup/scripts.git
+git ls-remote ssh://git@gitlab.example.com:2222/mygroup/scripts.git
 ```
 
 SSH で接続できないと、スクリプトは入りません（ローカルコピーを置いた場合を除く。下記「接続が制限された環境」を参照）。
@@ -45,9 +45,9 @@ SSH で接続できないと、スクリプトは入りません（ローカル�
 ```bash
 # HTTPS (ユーザー名とパスワードを聞かれます)
 # GitLab で2段階認証を有効にしている場合は、パスワードの代わりに個人アクセストークン (read_repository) を入力します
-git clone https://gitlab.example.org/mygroup/zsh_setup.git ~/zsh_setup
+git clone https://gitlab.example.com/mygroup/zsh_setup.git ~/zsh_setup
 # SSH (SSH キーを GitLab に登録済みの場合)
-git clone ssh://git@gitlab.example.org:2222/mygroup/zsh_setup.git ~/zsh_setup
+git clone ssh://git@gitlab.example.com:2222/mygroup/zsh_setup.git ~/zsh_setup
 
 cd ~/zsh_setup && ./install.sh
 exec zsh   # シェルを再起動
@@ -117,7 +117,7 @@ Docker コンテナなど、`raw.githubusercontent.com` に接続できない環
 ## GitLab のアクセストークン (fclone / devcon_add)
 
 `fclone` と `devcon_add` は GitLab の API を使うため、インストール後に以下のファイルを配置してください。
-トークンの作成方法は [scripts の README](https://gitlab.example.org/mygroup/scripts) を参照してください。
+トークンの作成方法は [scripts の README](https://gitlab.example.com/mygroup/scripts) を参照してください。
 
 ```
 ~/.ssh/gitlab_access_token

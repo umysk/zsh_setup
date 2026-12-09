@@ -5,14 +5,18 @@
 set -euo pipefail
 
 # ── 環境の URL (引数で指定しなかった場合に使う) ─────────────
+# 実際の GitLab のホスト名と、リポジトリ (scripts・zsh_setup・devcontainer) があるグループまでを書く
+# (サブグループにあるときは <グループ>/<サブグループ> と続けて書く。例: https://gitlab.mycompany.com/team/sub)
+# GitLab のサーバーの URL (gitlab_access_token の GITLAB_URL) は、REAL_HTTPS のホストまでを使う
 # よく使う環境は、このファイルをリポジトリの外にコピーして、ここに値を書いて使う
 # (値を書いたファイルはリポジトリに入れないこと。本物の URL が公開されてしまう)
-REAL_HTTPS=""    # 例: https://gitlab.example.net/team
-REAL_SSH=""      # 例: ssh://git@gitlab.example.net:2022/team
+REAL_HTTPS=""    # 形: https://<ホスト名>/<グループ>               例: https://gitlab.mycompany.com/team
+REAL_SSH=""      # 形: ssh://git@<ホスト名>:<ポート>/<グループ>    例: ssh://git@gitlab.mycompany.com:2022/team
 
 # ── 目印の URL (リポジトリの公開用 (example) 版に書かれている値。変更しない) ──
-EXAMPLE_HTTPS="https://gitlab.example.org/mygroup"
-EXAMPLE_SSH="ssh://git@gitlab.example.org:2222/mygroup"
+EXAMPLE_HTTPS="https://gitlab.example.com/mygroup"
+EXAMPLE_SSH="ssh://git@gitlab.example.com:2222/mygroup"
+EXAMPLE_SERVER="https://gitlab.example.com"   # サーバーの URL (GITLAB_URL)
 
 # 置換しないファイル (名前で判定。置換スクリプト自身と説明は目印の値をそのまま含むため)
 SKIP_NAMES=("replace_gitlab_url.sh" "REPLACE_GITLAB_URL.md")
@@ -27,6 +31,7 @@ Usage: $SCRIPT_NAME [options] [dir...]
 ファイル中の GitLab の URL を置換します。
   既定        : 目印 (example) → 環境の URL   (別の GitLab 用を作る)
   --to-example: 環境の URL → 目印 (example)   (公開用を作る)
+置換するのは、グループの URL (HTTPS・SSH) と、サーバーの URL (gitlab_access_token の GITLAB_URL) です。
 
 dir を省略すると、このスクリプトがあるディレクトリ以下を置換します:
   $SCRIPT_DIR
@@ -34,8 +39,12 @@ dir を省略すると、このスクリプトがあるディレクトリ以下�
 
 Options:
   --to-example   環境の URL を目印 (example) に戻す
-  --https URL    環境の HTTPS のグループ URL (例: https://gitlab.example.net/team)
-  --ssh URL      環境の SSH のグループ URL   (例: ssh://git@gitlab.example.net:2022/team)
+  --https URL    環境の HTTPS のグループ URL
+                   形: https://<ホスト名>/<グループ>              例: https://gitlab.mycompany.com/team
+  --ssh URL      環境の SSH のグループ URL
+                   形: ssh://git@<ホスト名>:<ポート>/<グループ>   例: ssh://git@gitlab.mycompany.com:2022/team
+                 (実際のホスト名を書く。サブグループは <グループ>/<サブグループ> と続けて書く。
+                  サーバーの URL は --https のホストまでを使う)
   -n, --dry-run  置換する箇所を表示するだけで、書き換えない
   --yes          確認せずに置換する
   -h, --help     この使い方を表示する
@@ -44,8 +53,9 @@ Options:
   REAL_HTTPS = ${REAL_HTTPS:-(未設定)}
   REAL_SSH   = ${REAL_SSH:-(未設定)}
 目印 (example):
-  HTTPS = $EXAMPLE_HTTPS
-  SSH   = $EXAMPLE_SSH
+  HTTPS    = $EXAMPLE_HTTPS
+  SSH      = $EXAMPLE_SSH
+  サーバー = $EXAMPLE_SERVER
 
 終了コード: 0 = 完了 (中止を含む) / 1 = 引数などのエラー / 2 = 置換後も置換元のホスト名が残っている等の警告あり
 EOF
@@ -81,15 +91,29 @@ SSH="${ARG_SSH:-$REAL_SSH}"
 HTTPS="${HTTPS%/}"
 SSH="${SSH%/}"
 
-[ -n "$HTTPS" ] || die "環境の HTTPS の URL がありません (--https で指定するか、スクリプト上部の REAL_HTTPS に書いてください)"
-[ -n "$SSH" ]   || die "環境の SSH の URL がありません (--ssh で指定するか、スクリプト上部の REAL_SSH に書いてください)"
-# 空白・制御文字を含まない https://ホスト/パス, ssh://ホスト/パス の形だけ受け付ける
-[[ "$HTTPS" =~ ^https://[^/[:space:][:cntrl:]]+/[^[:space:][:cntrl:]]+$ ]] \
-    || die "HTTPS の URL の形が正しくありません: $HTTPS (例: https://gitlab.example.net/team)"
-[[ "$SSH" =~ ^ssh://[^/[:space:][:cntrl:]]+/[^[:space:][:cntrl:]]+$ ]] \
-    || die "SSH の URL の形が正しくありません: $SSH (例: ssh://git@gitlab.example.net:2022/team。git@host:group の形は使えません)"
-[ "$HTTPS" != "$EXAMPLE_HTTPS" ] && [ "$SSH" != "$EXAMPLE_SSH" ] \
-    || die "環境の URL が目印 (example) の URL と同じです"
+FORM_HTTPS="https://<ホスト名>/<グループ>  例: https://gitlab.mycompany.com/team"
+FORM_SSH="ssh://git@<ホスト名>:<ポート>/<グループ>  例: ssh://git@gitlab.mycompany.com:2022/team"
+[ -n "$HTTPS" ] || die "環境の HTTPS の URL がありません (--https で指定するか、スクリプト上部の REAL_HTTPS に書いてください。形: $FORM_HTTPS)"
+[ -n "$SSH" ]   || die "環境の SSH の URL がありません (--ssh で指定するか、スクリプト上部の REAL_SSH に書いてください。形: $FORM_SSH)"
+# 空白・制御文字を含まない https://ホスト/グループ[/サブグループ...], ssh://ホスト/グループ[/サブグループ...] の形だけ受け付ける
+SEG='[^/[:space:][:cntrl:]]+'   # URL の / で区切られた 1 つ分 (空は不可)
+[[ "$HTTPS" =~ ^https://$SEG(/$SEG)+$ ]] \
+    || die "HTTPS の URL の形が正しくありません: $HTTPS (形: $FORM_HTTPS。ホスト名だけでなく、リポジトリがあるグループまで書いてください。サーバーの URL (GITLAB_URL) は、ここからホストまでを使います)"
+[[ "$SSH" =~ ^ssh://$SEG(/$SEG)+$ ]] \
+    || die "SSH の URL の形が正しくありません: $SSH (形: $FORM_SSH。リポジトリがあるグループまで書いてください。git@host:group の形は使えません)"
+
+# URL からホスト名だけを取り出す (ssh://git@host:2022/x → host)
+url_host() { local h="${1#*://}"; h="${h%%/*}"; h="${h##*@}"; echo "${h%%:*}"; }
+# 目印と同じホスト名では、置換しても意味がない (大文字・小文字は区別しない)
+for h in "$(url_host "$HTTPS")" "$(url_host "$SSH")"; do
+    for e in "$(url_host "$EXAMPLE_HTTPS")" "$(url_host "$EXAMPLE_SSH")"; do
+        [ "${h,,}" != "${e,,}" ] \
+            || die "環境の URL のホスト名が、目印 (example) のホスト名 ($e) と同じです。実際の GitLab のホスト名を書いてください (形: $FORM_HTTPS)"
+    done
+done
+# サーバーの URL (GITLAB_URL) は、HTTPS の URL のホスト (とポート) まで (https://host/team/sub → https://host)
+rest="${HTTPS#https://}"
+SERVER="https://${rest%%/*}"
 
 [ ${#DIRS[@]} -gt 0 ] || DIRS=("$SCRIPT_DIR")
 for d in "${DIRS[@]}"; do
@@ -97,18 +121,20 @@ for d in "${DIRS[@]}"; do
 done
 
 # 置換の向き
+# 順番が大事: 先にグループの URL (HTTPS・SSH) を置換し、残った https://ホスト をサーバーの URL として置換する
+# (sed は -e を書いた順に行ごとに適用する。…/mygroup/scripts はグループの URL として置換される)
 if [ "$TO_EXAMPLE" = true ]; then
-    FROM=("$HTTPS" "$SSH");                 TO=("$EXAMPLE_HTTPS" "$EXAMPLE_SSH")
+    FROM=("$HTTPS" "$SSH" "$SERVER");                         TO=("$EXAMPLE_HTTPS" "$EXAMPLE_SSH" "$EXAMPLE_SERVER")
 else
-    FROM=("$EXAMPLE_HTTPS" "$EXAMPLE_SSH"); TO=("$HTTPS" "$SSH")
+    FROM=("$EXAMPLE_HTTPS" "$EXAMPLE_SSH" "$EXAMPLE_SERVER"); TO=("$HTTPS" "$SSH" "$SERVER")
 fi
 
-# URL からホスト名だけを取り出す (ssh://git@host:2022/x → host)
-url_host() { local h="${1#*://}"; h="${h%%/*}"; h="${h##*@}"; echo "${h%%:*}"; }
+# 置換元のホスト名 (サーバーの URL のホストは HTTPS と同じ)
 FROM_HOSTS=("$(url_host "${FROM[0]}")")
 [ "$(url_host "${FROM[1]}")" = "${FROM_HOSTS[0]}" ] || FROM_HOSTS+=("$(url_host "${FROM[1]}")")
-# URL からグループ (ホストより後ろのパス) を取り出す (ssh://git@host:2022/team → team)
-url_group() { local p="${1#*://}"; echo "${p#*/}"; }
+# URL から最上位のグループ名を取り出す (ssh://git@host:2022/team/sub → team)
+# (サブグループのパス team/sub も、単語として team を含むため、これで見つかる)
+url_group() { local p="${1#*://}"; p="${p#*/}"; echo "${p%%/*}"; }
 FROM_GROUPS=("$(url_group "${FROM[0]}")")
 [ "$(url_group "${FROM[1]}")" = "${FROM_GROUPS[0]}" ] || FROM_GROUPS+=("$(url_group "${FROM[1]}")")
 
@@ -118,9 +144,9 @@ rep_escape() { printf '%s' "$1" | sed 's/[\&]/\\&/g'; }
 # URL の直後が URL の続きの文字なら一致させない (…/mygroup が …/mygroup2 に一致しないように)
 TAIL='([^A-Za-z0-9._~-]|$)'
 D=$'\001'   # sed の区切り文字 (URL に含まれない制御文字)
-PAT=(); SED_ARGS=()
-for i in 0 1; do
-    PAT+=("$(ere_escape "${FROM[$i]}")$TAIL")
+PAT_E=(); SED_ARGS=()
+for i in "${!FROM[@]}"; do
+    PAT_E+=(-e "$(ere_escape "${FROM[$i]}")$TAIL")
     SED_ARGS+=(-e "s${D}$(ere_escape "${FROM[$i]}")${TAIL}${D}$(rep_escape "${TO[$i]}")\\1${D}g")
 done
 
@@ -133,8 +159,9 @@ list_files() {
 
 # ── 置換する箇所を調べる ──
 echo "置換の向き:"
-echo "  HTTPS: ${FROM[0]}  →  ${TO[0]}"
-echo "  SSH  : ${FROM[1]}  →  ${TO[1]}"
+echo "  HTTPS   : ${FROM[0]}  →  ${TO[0]}"
+echo "  SSH     : ${FROM[1]}  →  ${TO[1]}"
+echo "  サーバー: ${FROM[2]}  →  ${TO[2]}"
 echo ""
 
 CHANGED=()     # 置換するファイル
@@ -144,8 +171,8 @@ for d in "${DIRS[@]}"; do
     echo "対象: $d"
     while IFS= read -r -d '' f; do
         # -I: バイナリファイルは対象外
-        grep -qIE -e "${PAT[0]}" -e "${PAT[1]}" -- "$f" 2>/dev/null || continue
-        c=$(grep -oIE -e "${PAT[0]}" -e "${PAT[1]}" -- "$f" | wc -l)
+        grep -qIE "${PAT_E[@]}" -- "$f" 2>/dev/null || continue
+        c=$(grep -oIE "${PAT_E[@]}" -- "$f" | wc -l)
         echo "  $c 件: ${f#"$d"/}"
         CHANGED+=("$f")
         total=$((total + c))

@@ -7,15 +7,20 @@ zsh_setup と scripts のファイルに書かれた GitLab の URL を、**目�
 
 ## 置換する URL
 
-環境ごとに次の 2 つを指定します (どちらもグループまでの URL。末尾にリポジトリ名は付けない)。
+環境ごとに、HTTPS と SSH の 2 つの URL を指定します。どちらも、実際の GitLab のホスト名と、リポジトリ (scripts・zsh_setup・devcontainer) があるグループまでを書きます (末尾にリポジトリ名は付けない)。サーバーの URL は、HTTPS の URL のホストまでを使います (指定は不要)。
 
-| 種類 | 使われている場所 | 目印 (example) |
-|---|---|---|
-| HTTPS | README のリンク・clone の例 | `https://gitlab.example.org/mygroup` |
-| SSH | スクリプト内の clone 元・案内 (scripts・zsh_setup・devcontainer)、README の clone の例と接続確認 (`git ls-remote`) | `ssh://git@gitlab.example.org:2222/mygroup` |
+| 種類 | 環境の URL の形 (例) | 使われている場所 | 目印 (example) |
+|---|---|---|---|
+| HTTPS | `https://<ホスト名>/<グループ>`<br>(例: `https://gitlab.mycompany.com/team`) | README のリンク・clone の例 | `https://gitlab.example.com/mygroup` |
+| SSH | `ssh://git@<ホスト名>:<ポート>/<グループ>`<br>(例: `ssh://git@gitlab.mycompany.com:2022/team`) | スクリプト内の clone 元・案内 (scripts・zsh_setup・devcontainer)、README の clone の例と接続確認 (`git ls-remote`) | `ssh://git@gitlab.example.com:2222/mygroup` |
+| サーバー | HTTPS の URL のホストまで<br>(例: `https://gitlab.mycompany.com`) | `~/.ssh/gitlab_access_token` の `GITLAB_URL` の記入例 (README・fclone・インストール時の案内) | `https://gitlab.example.com` |
+
+- サブグループにあるときは、`https://<ホスト名>/<グループ>/<サブグループ>` のように続けて書きます。
+- 3 つのリポジトリは、同じグループにある前提です。
+- 目印と同じホスト名 (`gitlab.example.com`) は指定できません。
 
 URL は文字列の完全一致で置換します。URL の直後に英数字などが続く場合 (例: `…/mygroup2`) は一致しません。
-トークン設定の記入例 `GITLAB_URL="https://gitlab.example.com"` は目印とは別の値なので置換されません。
+先にグループの URL (HTTPS・SSH) を置換し、残った `https://<ホスト名>` をサーバーの URL として置換します。そのため、グループ以外のパスが続く URL (例: `https://gitlab.example.com/other/x`) も、ホストの部分が置き換わります。
 
 ## 使い方
 
@@ -36,7 +41,7 @@ URL は文字列の完全一致で置換します。URL の直後に英数字な
 - `dir` を省略すると、**スクリプトがあるディレクトリ以下**を置換します。
 - `.git` の中・バイナリファイル・`replace_gitlab_url.sh` と `REPLACE_GITLAB_URL.md` (目印の値をそのまま含むため) は置換しません。
 - 置換の前に、ファイルごとの件数を表示して確認します。
-- 置換後も置換元のホスト名・グループ名が残る箇所 (URL 以外の書き方・コメントの例など) があれば警告します (グループ名は単語として一致するもののみ)。
+- 置換後も置換元のホスト名・グループ名が残る箇所 (URL 以外の書き方・コメントの例など) があれば警告します (グループ名は、最上位のグループ名が単語として一致するもの)。
 - `--to-example` のときは、対象が git リポジトリなら履歴に環境のホスト名が残っていないかも調べて警告します。
 - 終了コード: `0` 完了 (中止を含む) / `1` 引数などのエラー / `2` 警告あり
 
@@ -45,8 +50,8 @@ URL は文字列の完全一致で置換します。URL の直後に英数字な
 `--https` / `--ssh` で指定するか、スクリプト上部の設定に書きます (両方あれば引数を優先)。
 
 ```bash
-REAL_HTTPS=""    # 例: https://gitlab.example.net/team
-REAL_SSH=""      # 例: ssh://git@gitlab.example.net:2022/team
+REAL_HTTPS=""    # 形: https://<ホスト名>/<グループ>               例: https://gitlab.mycompany.com/team
+REAL_SSH=""      # 形: ssh://git@<ホスト名>:<ポート>/<グループ>    例: ssh://git@gitlab.mycompany.com:2022/team
 ```
 
 よく使う環境は、このスクリプトを**リポジトリの外に**コピーして上部に値を書けば、その環境専用のスクリプトとして使い回せます。
