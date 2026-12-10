@@ -36,6 +36,7 @@ echo "  - ~/.local/scripts/ (カスタムスクリプト)"
 echo "  - Oh My Zsh 本体"
 echo "  - fzf"
 echo "  - zoxide"
+echo "  - bat・fd (Amazon Linux 2023 などで install.sh が ~/.local/bin に置いたもの)"
 echo ""
 
 ask "続行しますか?"
@@ -166,6 +167,26 @@ if [[ $REPLY =~ ^[Yy]$ ]]; then
         ok "zoxide を削除"
     else
         warn "zoxide が見つかりません"
+    fi
+fi
+
+# ── オプション: bat・fd (dnf の環境で install.sh が GitHub から取得したもの) ──
+# apt でインストールしたもの (/usr/bin の batcat・fdfind) は対象外。~/.local/bin にあるときだけ確認する
+LOCAL_BIN="$HOME/.local/bin"
+if [ -f "$LOCAL_BIN/bat" ] || [ -f "$LOCAL_BIN/fd" ] || [ -L "$LOCAL_BIN/batcat" ] || [ -L "$LOCAL_BIN/fdfind" ]; then
+    ask "bat・fd を削除しますか? ($LOCAL_BIN)"
+    if [[ $REPLY =~ ^[Yy]$ ]]; then
+        for pair in bat:batcat fd:fdfind; do
+            name="${pair%%:*}"; deb_name="${pair##*:}"
+            # Debian/Ubuntu での名前は、install.sh が作ったリンク (bat・fd を指す) のときだけ消す
+            if [ -L "$LOCAL_BIN/$deb_name" ] && [ "$(readlink "$LOCAL_BIN/$deb_name")" = "$name" ]; then
+                rm "$LOCAL_BIN/$deb_name"
+            fi
+            if [ -f "$LOCAL_BIN/$name" ]; then
+                rm "$LOCAL_BIN/$name"
+                ok "$name を削除"
+            fi
+        done
     fi
 fi
 

@@ -1,14 +1,19 @@
 # zsh 開発環境セットアップ
 
-Debian/Ubuntu 系環境向けの zsh 開発環境を自動構築するインストーラーです。
+zsh 開発環境を自動構築するインストーラーです。
 
-**動作対象:** Ubuntu 22.04 以降 (同時にインストールするカスタムスクリプトが ripgrep 13 以降を必要とするため)
+**動作対象:** Ubuntu 22.04 以降・Amazon Linux 2023 (EC2 など)
+- Ubuntu は 22.04 以降 (同時にインストールするカスタムスクリプトが ripgrep 13 以降を必要とするため)
+- パッケージは、apt-get があれば apt-get、なければ dnf でインストールします (どちらを使うかは自動で判断)
+- root で実行した場合は sudo を使いません (それ以外は sudo が必要)
 
 ## インストール内容
 
 | コンポーネント | 内容 |
 |---|---|
-| apt パッケージ | `zsh` `curl` `git` `openssh-client` `bat` `ripgrep` `fd-find` `tree` `jq` `zip` `less` |
+| システムパッケージ (Ubuntu: apt) | `zsh` `curl` `git` `openssh-client` `bat` `ripgrep` `fd-find` `tree` `jq` `zip` `less` |
+| システムパッケージ (Amazon Linux 2023: dnf) | `zsh` `git` `openssh-clients` `ripgrep` `tree` `jq` `zip` `less` `util-linux-user` `tar` `gzip` `findutils`（`curl` は最初から入っている `curl-minimal` を使う） |
+| [bat](https://github.com/sharkdp/bat)・[fd](https://github.com/sharkdp/fd) (Amazon Linux 2023 のみ) | dnf のリポジトリにないため、GitHub の公式リリース（静的リンク版）を `~/.local/bin` に配置。Ubuntu と同じ `batcat`・`fdfind` の名前のリンクも作る |
 | [Oh My Zsh](https://ohmyz.sh/) | zsh フレームワーク |
 | デフォルトシェル | zsh に変更 |
 | zsh プラグイン | `zsh-autosuggestions` `zsh-syntax-highlighting` `extract`（Oh My Zsh 既定の `git` プラグインは外すため、`gst` などの git のエイリアスは使えなくなります） |
@@ -28,7 +33,9 @@ install.sh はカスタムスクリプトを GitLab から **SSH で** clone し
 インストールの前に、GitLab に SSH で接続できるようにしておいてください。
 
 ```bash
-# git と ssh が必要です (ない場合: sudo apt-get install -y git openssh-client)
+# git と ssh が必要です
+#   ない場合 (Ubuntu): sudo apt-get install -y git openssh-client
+#   ない場合 (Amazon Linux 2023): sudo dnf install -y git openssh-clients
 # 1. SSH キーを作成 (既にあれば不要)
 ssh-keygen -t ed25519
 # 2. 公開鍵を表示し、GitLab の User Settings > SSH Keys に登録
@@ -53,7 +60,7 @@ cd ~/zsh_setup && ./install.sh
 exec zsh   # シェルを再起動
 ```
 
-> **再実行した場合:** Oh My Zsh・プラグイン・zoxide はスキップされます。fzf は 0.48 未満の場合のみ更新されます。
+> **再実行した場合:** Oh My Zsh・プラグイン・zoxide (Amazon Linux 2023 では bat・fd も) はスキップされます。fzf は 0.48 未満の場合のみ更新されます。
 > カスタムスクリプトは常に再クローンされ、テーマと `~/.zshrc.local` は手元の zsh_setup のファイルから常に作り直されます。バージョンアップには `--update` を使用してください。
 
 ### 更新
@@ -68,7 +75,8 @@ exec zsh
 
 | コンポーネント | `./install.sh` | `./install.sh --update` |
 |---|---|---|
-| apt パッケージ | 常に `apt-get install`（新しい版があれば更新） | 同左 |
+| システムパッケージ | 常に `apt-get install`（新しい版があれば更新）。dnf では `dnf install` と `dnf upgrade` | 同左 |
+| bat・fd (Amazon Linux 2023 のみ) | 未インストール時のみ | GitHub の最新版を取得し直し |
 | Oh My Zsh | 未インストール時のみ | `git pull` |
 | zsh プラグイン | 未インストール時のみ | `git pull` |
 | fzf | 未インストール時、または 0.48 未満の場合 | `git pull` + 再セットアップ |
@@ -82,7 +90,7 @@ exec zsh
 cd ~/zsh_setup && ./uninstall.sh
 ```
 
-対話形式で各コンポーネント（Oh My Zsh 本体・fzf・zoxide・カスタムスクリプト）を個別に削除できます。
+対話形式で各コンポーネント（Oh My Zsh 本体・fzf・zoxide・カスタムスクリプト・Amazon Linux 2023 では bat・fd）を個別に削除できます。
 
 次のものは元に戻りません。
 
@@ -106,12 +114,13 @@ zsh_setup/
 ## 接続が制限された環境
 
 Docker コンテナなど、`raw.githubusercontent.com` に接続できない環境や、GitLab の SSH キーがない環境向けに、次の代わりの手段があります。
-ただし、apt のミラーと `github.com`（Oh My Zsh・zsh プラグイン・fzf・zoxide の取得）には接続できる必要があります。
+ただし、apt・dnf のリポジトリと `github.com`（Oh My Zsh・zsh プラグイン・fzf・zoxide、Amazon Linux 2023 では bat・fd の取得）には接続できる必要があります。
 
 | コンポーネント | 通常 | フォールバック |
 |---|---|---|
 | Oh My Zsh | `raw.githubusercontent.com` からダウンロード | `https://install.ohmyz.sh/` |
 | zoxide | `raw.githubusercontent.com` からインストーラーを取得 | ローカルの `zoxide_install.sh`（どちらも失敗した場合、未インストールならエラー終了・インストール済みなら警告のみ） |
+| bat・fd (Amazon Linux 2023 のみ) | `github.com` のリリースから取得 | なし（失敗した場合、未インストールならエラー終了・インストール済みなら警告のみ） |
 | カスタムスクリプト | SSH git clone | `./scripts/` ローカルコピー（自分で置いた場合のみ）→ どちらもなければ警告のみ |
 
 ## GitLab のアクセストークン (fclone / devcon_add)

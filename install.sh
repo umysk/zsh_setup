@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # zsh 開発環境 インストーラー
+# 対応: Ubuntu 22.04 以降 (apt-get)・Amazon Linux 2023 (dnf)
 #
 # 使い方:
 #   git clone ssh://git@gitlab.example.com:2222/mygroup/zsh_setup.git ~/zsh_setup
@@ -61,14 +62,122 @@ else
 fi
 echo ""
 
-# ── 1. apt パッケージ ─────────────────────────────────
+# ── 管理者権限・パッケージ管理 ────────────────────────
+# root なら sudo なしで実行する (コンテナなどでは sudo がないことがある)
+as_root() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+if [ "$(id -u)" -ne 0 ] && ! command -v sudo &>/dev/null; then
+    fail "sudo がありません (root で実行するか、sudo をインストールしてから実行してください)"
+fi
+# apt-get: Debian/Ubuntu / dnf: Amazon Linux 2023
+if command -v apt-get &>/dev/null; then
+    PKG=apt
+elif command -v dnf &>/dev/null; then
+    PKG=dnf
+else
+    fail "apt-get も dnf も見つかりません (対応: Ubuntu 22.04 以降・Amazon Linux 2023)"
+fi
+
+# ── 1. システムパッケージ ─────────────────────────────
 step "1/8 システムパッケージ"
-log "apt-get update..."
-sudo apt-get update -qq
-# openssh-client: 手順8のスクリプトの clone (SSH) と fssh などに必要 (Docker の最小イメージなどには入っていない)
-log "インストール: zsh curl git openssh-client bat ripgrep fd-find tree jq zip less"
-sudo apt-get install -y -qq zsh curl git openssh-client bat ripgrep fd-find tree jq zip less
+if [ "$PKG" = apt ]; then
+    log "apt-get update..."
+    as_root apt-get update -qq
+    # openssh-client: 手順8のスクリプトの clone (SSH) と fssh などに必要 (Docker の最小イメージなどには入っていない)
+    APT_PACKAGES="zsh curl git openssh-client bat ripgrep fd-find tree jq zip less"
+    log "インストール: $APT_PACKAGES"
+    # shellcheck disable=SC2086  # パッケージ名を 1 つずつの引数にするため、クォートしない
+    as_root apt-get install -y -qq $APT_PACKAGES
+else
+    # bat・fd はリポジトリにないため、下で GitHub から取得する
+    # util-linux-user: chsh / tar・gzip: fzf・zoxide・bat・fd の展開 / findutils: find
+    # (どれも最小構成のイメージには入っていない)
+    DNF_PACKAGES="zsh git openssh-clients ripgrep tree jq zip less util-linux-user tar gzip findutils"
+    # curl: 最初から入っている curl-minimal と curl パッケージは衝突するため、コマンドがないときだけ入れる
+    command -v curl &>/dev/null || DNF_PACKAGES="$DNF_PACKAGES curl-minimal"
+    log "インストール: $DNF_PACKAGES"
+    # shellcheck disable=SC2086
+    as_root dnf install -y -q $DNF_PACKAGES
+    # dnf install は入っているパッケージを更新しないため、apt-get install と同じく新しい版があれば更新する
+    # shellcheck disable=SC2086
+    as_root dnf upgrade -y -q $DNF_PACKAGES
+fi
 ok "システムパッケージのインストール完了"
+
+# bat・fd (dnf のとき): GitHub の公式リリースの静的リンク版を ~/.local/bin に置き、
+# Debian/Ubuntu と同じ名前 (batcat・fdfind) のリンクも作る (カスタムスクリプトと ~/.zshrc.local はその名前を使う)
+# 成功で 0、失敗で 1 を返す (if 条件内で呼ぶため set -e は効かない点に注意)
+# $1: コマンド名 (bat / fd)  $2: GitHub のリポジトリ
+_install_from_github() {
+    local name="$1" repo="$2" arch tag url
+    case "$(uname -m)" in
+        x86_64)        arch=x86_64 ;;
+        aarch64|arm64) arch=aarch64 ;;
+        *) warn "$name: 対応していない CPU です: $(uname -m)"; return 1 ;;
+    esac
+    # 最新版: /releases/latest の転送先 (…/releases/tag/v1.2.3) から取り出す (API の回数制限を避ける)
+    tag=$(curl -fsSLI --proto '=https' -o /dev/null -w '%{url_effective}' \
+              "https://github.com/$repo/releases/latest" 2>/dev/null) || tag=""
+    tag="${tag##*/}"
+    if [[ ! "$tag" =~ ^v[0-9][0-9A-Za-z.+-]*$ ]]; then
+        warn "$name: 最新版を github.com から調べられませんでした"
+        return 1
+    fi
+    url="https://github.com/$repo/releases/download/$tag/$name-$tag-$arch-unknown-linux-musl.tar.gz"
+    # 取得・展開は一時ディレクトリで行い、成功したときだけ置き換える (途中で失敗しても既存のものは壊さない)
+    _GH_TMP=$(mktemp -d)
+    if ! curl -fsSL --proto '=https' "$url" 2>/dev/null \
+            | tar -xzf - -C "$_GH_TMP" --strip-components=1 "$name-$tag-$arch-unknown-linux-musl/$name" 2>/dev/null \
+        || ! "$_GH_TMP/$name" --version &>/dev/null; then
+        warn "$name: 取得できませんでした: $url"
+        rm -rf "$_GH_TMP"; _GH_TMP=""
+        return 1
+    fi
+    # (if 条件内で呼ばれると set -e が効かないため、失敗は自分で確かめる)
+    local rc=0
+    mkdir -p "$HOME/.local/bin" && chmod 755 "$_GH_TMP/$name" && mv -f "$_GH_TMP/$name" "$HOME/.local/bin/$name" || rc=1
+    rm -rf "$_GH_TMP"; _GH_TMP=""
+    [ "$rc" -eq 0 ] || warn "$name: $HOME/.local/bin に置けませんでした"
+    return "$rc"
+}
+# $1: コマンド名  $2: GitHub のリポジトリ  $3: Debian/Ubuntu での名前
+_setup_github_tool() {
+    local name="$1" repo="$2" deb_name="$3" bin="$HOME/.local/bin/$1"
+    if [ ! -x "$bin" ]; then
+        # 未インストール: インストールできなければエラー終了 (zoxide と同じ)
+        if _install_from_github "$name" "$repo"; then
+            ok "$name のインストール完了: $("$bin" --version | head -n 1)"
+        else
+            fail "$name のインストールに失敗しました"
+        fi
+    elif [ "$UPDATE" = true ]; then
+        # インストール済み: 更新に失敗しても既存のものがあるので警告のみ
+        if _install_from_github "$name" "$repo"; then
+            ok "$name の更新完了: $("$bin" --version | head -n 1)"
+        else
+            warn "$name の更新に失敗 (既存の $name をそのまま使用)"
+        fi
+    else
+        ok "$name は既にインストール済み: $("$bin" --version | head -n 1)"
+    fi
+    # Debian/Ubuntu での名前のリンク (消されていても作り直す。同じ名前のリンクでないファイルがあれば触らない)
+    if [ -L "$HOME/.local/bin/$deb_name" ] || [ ! -e "$HOME/.local/bin/$deb_name" ]; then
+        ln -sfn "$name" "$HOME/.local/bin/$deb_name"
+    else
+        warn "$HOME/.local/bin/$deb_name がリンクではないため、そのままにします"
+    fi
+}
+if [ "$PKG" = dnf ]; then
+    _GH_TMP=""
+    trap 'rm -rf "${_GH_TMP:-}"' EXIT   # 途中で終了しても一時ディレクトリを残さない
+    _setup_github_tool bat sharkdp/bat batcat
+    _setup_github_tool fd  sharkdp/fd  fdfind
+fi
 
 # ── 2. Oh My Zsh ──────────────────────────────────────
 step "2/8 Oh My Zsh"
@@ -96,9 +205,13 @@ fi
 
 # ── 3. デフォルトシェルを zsh に変更 ─────────────────
 step "3/8 デフォルトシェル"
-if [ "$(basename "$SHELL")" != "zsh" ]; then
-    ZSH_PATH=$(which zsh)
-    sudo chsh -s "$ZSH_PATH" "$USER"
+# 今のログインシェルはユーザー情報から調べる ($SHELL は未設定のことや、chsh の前の値のことがある)
+LOGIN_SHELL=$(getent passwd "$USER" 2>/dev/null | cut -d: -f7) || LOGIN_SHELL=""
+LOGIN_SHELL="${LOGIN_SHELL:-${SHELL:-}}"
+if [ "$(basename "${LOGIN_SHELL:-sh}")" != "zsh" ]; then
+    # which は最小構成のイメージには入っていないことがあるため command -v を使う
+    ZSH_PATH=$(command -v zsh)
+    as_root chsh -s "$ZSH_PATH" "$USER"
     ok "デフォルトシェルを zsh に変更しました (次回ログイン時に反映)"
 else
     ok "デフォルトシェルは既に zsh"
@@ -155,7 +268,7 @@ step "6/8 zoxide"
 # zoxide_install.sh (上流 install.sh のコピー) にフォールバックする。
 # どちらのインストーラーも api.github.com から最新リリースを取得する。
 # 成功で 0、両方失敗で 1 を返す (if 条件内で呼ぶため set -e は効かない点に注意)
-_install_zoxide() {
+_run_zoxide_installer() {
     local local_installer="$INSTALL_DIR/zoxide_install.sh"
     if curl -fsSL --proto '=https' "https://raw.githubusercontent.com/ajeetdsouza/zoxide/main/install.sh" \
             2>/dev/null | sh; then
@@ -167,6 +280,21 @@ _install_zoxide() {
         return 1
     fi
     sh "$local_installer"
+}
+# zoxide のインストーラー (公式・同梱のコピーとも) は作業用の /tmp/zoxide_XXXXXX を消さない
+# (場所は決め打ちで、TMPDIR を指定しても変わらない) ため、後片付けする。
+# このユーザーが持ち主で、名前が mktemp の形 "zoxide_XXXXXX" に完全一致するディレクトリだけを消す
+# (前回までの残りも消える。手順8の .scripts.XXXXXX と同じ考え方)
+_cleanup_zoxide_tmp() {
+    find /tmp -mindepth 1 -maxdepth 1 -type d -user "$(id -u)" \
+        -regextype posix-extended -regex '/tmp/zoxide_[A-Za-z0-9]{6}' -exec rm -rf -- {} + 2>/dev/null || true
+}
+# インストーラーを実行し、成功・失敗にかかわらず後片付けする (失敗時は fail で終わるため、その前に消す)
+_install_zoxide() {
+    local rc=0
+    _run_zoxide_installer || rc=1
+    _cleanup_zoxide_tmp
+    return "$rc"
 }
 if ! command -v zoxide &>/dev/null && [ ! -x "$HOME/.local/bin/zoxide" ]; then
     # 未インストール: インストールできなければエラー終了
@@ -184,6 +312,8 @@ elif [ "$UPDATE" = true ]; then
     fi
 else
     ok "zoxide は既にインストール済み"
+    # インストーラーを実行しない場合も、前回までの残りを消す
+    _cleanup_zoxide_tmp
 fi
 
 # ── 7. カスタムテーマ ─────────────────────────────────
@@ -340,6 +470,7 @@ fi
 
 # ── エイリアス ────────────────────────────────────────
 # bat: シンタックスハイライト付き cat (Debian/Ubuntu では batcat)
+# (Amazon Linux 2023 では install.sh が ~/.local/bin に bat と batcat のリンクを置く。fd も同じ)
 alias bat='batcat --theme="Visual Studio Dark+" --style="full"'
 
 # fd: 高速 find (Debian/Ubuntu では fdfind)
@@ -437,7 +568,9 @@ if [ -f "$SCRIPTS_DIR/.install/setup.sh" ]; then
     log "スクリプトの PATH 設定と依存チェック: $SCRIPTS_DIR/.install/setup.sh"
     # 失敗しても set -e で全体を止めず、完了表示まで進める (uninstall.sh と同じ扱い)
     # (例: ~/.local/scripts がシンボリックリンクのとき、setup.sh は何も変更せずにエラーで止まる)
-    if bash "$SCRIPTS_DIR/.install/setup.sh" install; then
+    # PATH に ~/.local/bin を足す: ~/.zshrc.local と同じにし、そこに置いた batcat・fdfind (dnf のとき) を
+    # 依存チェックが「ない」と誤らないように
+    if PATH="$HOME/.local/bin:$PATH" bash "$SCRIPTS_DIR/.install/setup.sh" install; then
         ok "スクリプトの PATH 設定完了"
     else
         SCRIPTS_SETUP_FAILED=true
